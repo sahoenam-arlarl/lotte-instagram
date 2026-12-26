@@ -1,0 +1,21 @@
+name: 연결 확인
+# 인스타에는 게시하지 않고 토큰과 계정만 확인하고, 텔레그램에는 테스트 메시지를 보냅니다.
+on:
+  workflow_dispatch:
+  push:
+    paths: [scripts/ig.py, scripts/check.py, scripts/telegram.py, .github/workflows/check.yml]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 scripts/check.py
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+      - run: python3 scripts/telegram.py
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
