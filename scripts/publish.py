@@ -58,7 +58,7 @@ def check_mp4(path):
 
 
 def load_reel(folder):
-    """릴스 폴더(reel.mp4, cover.jpg, caption.txt)를 확인하고 (동영상, 표지, 캡션)을 돌려줍니다."""
+    """릴스 폴더(reel.mp4, cover.jpg, caption.txt)를 확인하고 캡션을 돌려줍니다."""
     video, cover = folder / "reel.mp4", folder / "cover.jpg"
     if sorted(p.name for p in folder.iterdir()) != ["caption.txt", "cover.jpg", "reel.mp4"]:
         raise ValueError("릴스 폴더에는 reel.mp4, cover.jpg, caption.txt만 있어야 합니다")
@@ -68,7 +68,7 @@ def load_reel(folder):
         raise ValueError(f"표지는 9:16이어야 합니다 ({width}x{height})")
     if cover.stat().st_size > MAX_BYTES:
         raise ValueError("cover.jpg: 8MB를 넘습니다")
-    return video, cover, load_caption(folder)
+    return load_caption(folder)
 
 
 def load_post(folder):
@@ -135,10 +135,10 @@ def wait_until_ready(container):
 
 
 def prepare_reel(folder, user_id, base_url):
-    video, _, caption = load_reel(folder)
-    container = ig.call("POST", f"{user_id}/media", media_type="REELS", upload_type="resumable",
+    caption = load_reel(folder)
+    # 파일을 직접 보내는 방식(upload_type=resumable)은 이 앱에서 ProcessingFailedError로 거절됩니다.
+    container = ig.call("POST", f"{user_id}/media", media_type="REELS", video_url=f"{base_url}/reel.mp4",
                         cover_url=f"{base_url}/cover.jpg", caption=caption)["id"]
-    ig.upload(container, video)
     wait_until_ready(container)
     return container
 

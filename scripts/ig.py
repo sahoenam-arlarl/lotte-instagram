@@ -48,29 +48,6 @@ def call(method, path, **params):
         raise IGUnknown(f"{path}: 응답을 받지 못함 ({type(error).__name__})") from None
 
 
-def upload(container, path):
-    """동영상 파일을 컨테이너에 직접 올립니다. 이 주소만 Bearer가 아니라 OAuth를 씁니다."""
-    url = f"{BASE.replace('graph', 'rupload', 1).replace('.com/', '.com/ig-api-upload/', 1)}/{container}"
-    data = path.read_bytes()
-    headers = {"Authorization": f"OAuth {token()}", "offset": "0", "file_size": str(len(data)),
-               "Content-Type": "application/octet-stream"}
-    # 아직 발행 전이므로 어떤 실패든 처음부터 다시 해도 안전합니다.
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=600) as response:
-            result = json.load(response)
-    except urllib.error.HTTPError as error:
-        try:
-            detail = json.load(error)["debug_info"]
-            message = f"{detail.get('type')}: {detail.get('message')}"
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            message = "본문을 해석할 수 없는 오류"
-        raise IGError(f"동영상 전송: HTTP {error.code} {message}") from None
-    except (OSError, ValueError) as error:
-        raise IGError(f"동영상 전송 실패 ({type(error).__name__})") from None
-    if not result.get("success"):
-        raise IGError("동영상 전송이 거절됐습니다")
-
-
 def account_id():
     """토큰으로 접근할 수 있는 계정 중 USERNAME의 ID를 돌려줍니다."""
     accounts = call("GET", "me/assigned_instagram_accounts", fields="id,username", limit=100)["data"]
