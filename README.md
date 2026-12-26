@@ -1,6 +1,6 @@
 # lotte-instagram
 
-롯데 팬 계정 [@lottegiants1991](https://www.instagram.com/lottegiants1991/)의 카드뉴스를 인스타그램에 자동으로 올립니다. 구단과 관계없는 비공식 계정입니다.
+롯데 팬 계정 [@lottegiants1991](https://www.instagram.com/lottegiants1991/)의 카드뉴스와 릴스를 인스타그램에 자동으로 올립니다. 구단과 관계없는 비공식 계정입니다.
 
 ## 발행
 
@@ -12,6 +12,16 @@
 - 올린 게시물은 `published/<날짜>/<HH-주제>` 태그로 남고, 태그가 있으면 다시 올리지 않습니다.
 - 실패하면 Actions에서 실패한 실행을 다시 돌립니다. "올라갔는지 확인하세요"라고 나오면 인스타를 먼저 확인합니다.
 - 규격: 2~10장, 같은 크기, 비율 4:5~1.91:1, 장당 8MB 이하, 캡션 2,200자, 해시태그 30개 이하.
+
+### 릴스
+
+`posts/<날짜>/<HH-주제>/`에 아래 세 파일만 넣고 푸시하면 카드뉴스 대신 릴스로 **바로 발행됩니다**. `prepare_post.py`는 쓰지 않습니다.
+
+- `reel.mp4`: 95MB 이하(GitHub 파일 제한), 3초~15분, 9:16 권장, H.264 또는 HEVC 영상과 AAC 48kHz 이하 음성. ffmpeg로 만들 때 `-movflags +faststart -use_editlist 0`을 붙입니다.
+- `cover.jpg`: 9:16 JPEG, 8MB 이하
+- `caption.txt`: 카드뉴스와 같은 제한
+
+발행 전에 파일 구성, 동영상 크기와 구조, 표지, 캡션을 검사합니다. 길이와 코덱은 검사하지 않습니다.
 
 ## Secrets (Settings > Secrets and variables > Actions)
 
