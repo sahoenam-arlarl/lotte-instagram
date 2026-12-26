@@ -17,16 +17,15 @@
 
 | 이름 | 내용 |
 | --- | --- |
-| `IG_ACCESS_TOKEN` | Instagram 로그인 방식의 60일 토큰 |
-| `GH_SECRETS_TOKEN` | 토큰 갱신용 GitHub fine-grained 토큰. 이 저장소만 선택하고 Repository permissions의 Secrets를 Read and write로 설정 |
+| `IG_ACCESS_TOKEN` | Meta 앱의 **API setup with Unified login**에서 만든 토큰 (`EA`로 시작) |
 | `TELEGRAM_BOT_TOKEN` | (선택) 발행 알림을 보낼 텔레그램 봇 토큰 |
 | `TELEGRAM_CHAT_ID` | (선택) 알림을 받을 채팅 ID. 봇에게 먼저 말을 걸어 두어야 합니다 |
 
 텔레그램 값이 없거나 알림이 실패해도 발행은 그대로 됩니다.
 
-## 토큰 갱신
+## 토큰 교체
 
-매달 2일과 16일에 토큰을 갱신해 secret에 다시 저장합니다. `GH_SECRETS_TOKEN`이 없거나 만료되면 실행이 실패합니다. 60일 안에 갱신하지 못하면 Meta 앱 화면에서 토큰을 새로 만들어 `IG_ACCESS_TOKEN`에 넣어야 합니다.
+토큰 만료일은 API로 조회되지 않아 60일로 봅니다. 매주 월요일에 점검해, 토큰이 안 되거나 넣은 지 45일이 지나면 텔레그램으로 알립니다. 알림이 오면 토큰을 새로 만들어 `IG_ACCESS_TOKEN`에 넣고 `token-issued.txt`를 그날 날짜로 바꿉니다.
 
 연결 상태는 Actions의 **연결 확인**으로 게시물 없이 점검합니다. 텔레그램에는 테스트 메시지가 갑니다.
 

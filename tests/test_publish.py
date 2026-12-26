@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import ig
 import publish
 import telegram
+import token_reminder
 
 
 def jpeg(width=1080, height=1350):
@@ -118,6 +119,15 @@ class PublishTest(unittest.TestCase):
         urlopen = self.run_main({"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "1"})
         sent = telegram.urllib.parse.parse_qs(urlopen.call_args.kwargs["data"].decode())
         self.assertIn("첫 줄\nhttps://insta/p", sent["text"][0])
+
+    def test_token_reminder(self):
+        (self.root / "token-issued.txt").write_text("2026-12-26\n")
+        day = datetime.date(2026, 12, 26)
+        with mock.patch.object(ig, "account_id", return_value="U"):
+            self.assertIsNone(token_reminder.message(day + datetime.timedelta(44)))
+            self.assertIn("45일", token_reminder.message(day + datetime.timedelta(45)))
+        with mock.patch.object(ig, "account_id", side_effect=ig.IGError("x")):
+            self.assertIn("작동하지 않아", token_reminder.message(day))
 
 
 if __name__ == "__main__":
