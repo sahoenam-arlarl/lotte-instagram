@@ -1,9 +1,9 @@
 name: 연결 확인
-# 게시하지 않고 토큰과 계정만 확인합니다.
+# 게시하지 않고 토큰, 계정, 텔레그램 연결만 확인합니다.
 on:
   workflow_dispatch:
   push:
-    paths: [scripts/ig.py, scripts/check.py, .github/workflows/check.yml]
+    paths: [scripts/ig.py, scripts/check.py, scripts/telegram.py, .github/workflows/check.yml]
 permissions:
   contents: read
 jobs:
@@ -14,3 +14,8 @@ jobs:
       - run: python3 scripts/check.py
         env:
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+      - run: python3 scripts/telegram.py
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

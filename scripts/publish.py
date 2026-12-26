@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 import ig
+import telegram
 
 ROOT = Path(__file__).resolve().parent.parent
 KST = datetime.timezone(datetime.timedelta(hours=9))
@@ -138,7 +139,10 @@ def main():
     for folder in folders:
         name = f"{folder.parent.name}/{folder.name}"
         try:
-            print(f"발행됨: {name} {publish_post(folder, user_id, repo, sha)}")
+            link = publish_post(folder, user_id, repo, sha)
+            print(f"발행됨: {name} {link}")
+            title = (folder / "caption.txt").read_text(encoding="utf-8").strip().splitlines()[0]
+            telegram.notify(f"[롯데자이언츠] 인스타에 새 카드뉴스가 올라갔습니다.\n{title}\n{link}")
         except (ValueError, OSError, ig.IGError, ig.IGUnknown) as error:
             failed = True
             print(f"::error::{name}: {error}")

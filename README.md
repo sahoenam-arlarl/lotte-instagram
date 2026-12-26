@@ -19,6 +19,10 @@
 | --- | --- |
 | `IG_ACCESS_TOKEN` | Instagram 로그인 방식의 60일 토큰 |
 | `GH_SECRETS_TOKEN` | 토큰 갱신용 GitHub fine-grained 토큰. 이 저장소만 선택하고 Repository permissions의 Secrets를 Read and write로 설정 |
+| `TELEGRAM_BOT_TOKEN` | (선택) 발행 알림을 보낼 텔레그램 봇 토큰 |
+| `TELEGRAM_CHAT_ID` | (선택) 알림을 받을 채팅 ID. 봇에게 먼저 말을 걸어 두어야 합니다 |
+
+텔레그램 값이 없거나 알림이 실패해도 발행은 그대로 됩니다.
 
 ## 토큰 갱신
 

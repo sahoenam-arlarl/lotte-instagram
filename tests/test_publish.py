@@ -1,4 +1,5 @@
 import datetime
+import os
 import subprocess
 import sys
 import tempfile
@@ -9,6 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import ig
 import publish
+import telegram
 
 
 def jpeg(width=1080, height=1350):
@@ -95,6 +97,27 @@ class PublishTest(unittest.TestCase):
         for i, options in enumerate(bad):
             with self.subTest(options), self.assertRaises(ValueError):
                 publish.load_post(self.post(slug=f"13-t{i}", **options))
+
+    def run_main(self, env):
+        env = {"GITHUB_REPOSITORY": "o/r", "GITHUB_SHA": self.sha, **env}
+        today = datetime.datetime.now(publish.KST).date().isoformat()
+        self.post(today, caption="첫 줄\n둘째 줄")
+        with mock.patch.dict(os.environ, env, clear=False), \
+                mock.patch.object(ig, "call", lambda *a, **k: {"user_id": "U", **self.fake_call(*a, **k)}), \
+                mock.patch.object(telegram.urllib.request, "urlopen", side_effect=OSError("x")) as urlopen:
+            with self.assertRaises(SystemExit) as done:
+                publish.main()
+        self.assertFalse(done.exception.code)
+        self.assertEqual(len(publish.published_tags()), 1)
+        return urlopen
+
+    def test_publishes_without_telegram_secrets(self):
+        self.run_main({"TELEGRAM_BOT_TOKEN": "", "TELEGRAM_CHAT_ID": ""}).assert_not_called()
+
+    def test_telegram_failure_does_not_fail_publish(self):
+        urlopen = self.run_main({"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "1"})
+        sent = telegram.urllib.parse.parse_qs(urlopen.call_args.kwargs["data"].decode())
+        self.assertIn("첫 줄\nhttps://insta/p", sent["text"][0])
 
 
 if __name__ == "__main__":
