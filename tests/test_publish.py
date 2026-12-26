@@ -103,7 +103,7 @@ class PublishTest(unittest.TestCase):
         today = datetime.datetime.now(publish.KST).date().isoformat()
         self.post(today, caption="첫 줄\n둘째 줄")
         with mock.patch.dict(os.environ, env, clear=False), \
-                mock.patch.object(ig, "call", lambda *a, **k: {"user_id": "U", **self.fake_call(*a, **k)}), \
+                mock.patch.object(ig, "call", self.fake_call), mock.patch.object(ig, "account_id", lambda: "U"), \
                 mock.patch.object(telegram.urllib.request, "urlopen", side_effect=OSError("x")) as urlopen:
             with self.assertRaises(SystemExit) as done:
                 publish.main()

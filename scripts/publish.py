@@ -134,7 +134,7 @@ def main():
     if not folders:
         print("올릴 게시물이 없습니다.")
         return
-    user_id = ig.call("GET", "me", fields="user_id")["user_id"]
+    user_id = ig.account_id()
     failed = False
     for folder in folders:
         name = f"{folder.parent.name}/{folder.name}"
