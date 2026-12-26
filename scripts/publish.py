@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 KST = datetime.timezone(datetime.timedelta(hours=9))
 SLUG = re.compile(r"([01][0-9]|2[0-3])-[a-z0-9]+(-[a-z0-9]+)*")
 MAX_BYTES = 8 * 1024 * 1024
+MAX_VIDEO_BYTES = 95 * 1024 * 1024  # GitHub는 파일 하나를 100MB까지만 받습니다
 
 
 def jpeg_size(path):
@@ -34,6 +35,40 @@ def jpeg_size(path):
             return width, height
         pos += 2 + struct.unpack(">H", data[pos + 2:pos + 4])[0]
     raise ValueError(f"{path.name}: 크기를 읽을 수 없습니다")
+
+
+def check_mp4(path):
+    """MP4인지, 재생 정보(moov)가 영상 데이터(mdat)보다 앞에 있는지 확인합니다."""
+    if path.stat().st_size > MAX_VIDEO_BYTES:
+        raise ValueError(f"{path.name}: 95MB를 넘습니다")
+    data = path.read_bytes()
+    pos, boxes = 0, []
+    while pos + 8 <= len(data):
+        size, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        if size == 1 and pos + 16 <= len(data):
+            size = struct.unpack(">Q", data[pos + 8:pos + 16])[0]
+        boxes.append(kind)
+        if size < 8:
+            break
+        pos += size
+    if boxes[:1] != [b"ftyp"] or b"moov" not in boxes or b"mdat" not in boxes:
+        raise ValueError(f"{path.name}: MP4가 아니거나 파일이 깨졌습니다")
+    if boxes.index(b"moov") > boxes.index(b"mdat"):
+        raise ValueError(f"{path.name}: moov가 파일 앞에 있어야 합니다 (ffmpeg -movflags +faststart)")
+
+
+def load_reel(folder):
+    """릴스 폴더(reel.mp4, cover.jpg, caption.txt)를 확인하고 (동영상, 표지, 캡션)을 돌려줍니다."""
+    video, cover = folder / "reel.mp4", folder / "cover.jpg"
+    if sorted(p.name for p in folder.iterdir()) != ["caption.txt", "cover.jpg", "reel.mp4"]:
+        raise ValueError("릴스 폴더에는 reel.mp4, cover.jpg, caption.txt만 있어야 합니다")
+    check_mp4(video)
+    width, height = jpeg_size(cover)
+    if width * 16 != height * 9:
+        raise ValueError(f"표지는 9:16이어야 합니다 ({width}x{height})")
+    if cover.stat().st_size > MAX_BYTES:
+        raise ValueError("cover.jpg: 8MB를 넘습니다")
+    return video, cover, load_caption(folder)
 
 
 def load_post(folder):
@@ -52,6 +87,10 @@ def load_post(folder):
     for path in images:
         if path.stat().st_size > MAX_BYTES:
             raise ValueError(f"{path.name}: 8MB를 넘습니다")
+    return images, load_caption(folder)
+
+
+def load_caption(folder):
     caption = (folder / "caption.txt").read_text(encoding="utf-8").strip()
     if not caption:
         raise ValueError("캡션이 비어 있습니다")
@@ -61,7 +100,7 @@ def load_post(folder):
         raise ValueError("해시태그가 30개를 넘습니다")
     if len(re.findall(r"@\w+", caption)) > 20:
         raise ValueError("@ 표시가 20개를 넘습니다")
-    return images, caption
+    return caption
 
 
 def git(*args):
@@ -90,31 +129,49 @@ def wait_until_ready(container):
         if status["status_code"] == "FINISHED":
             return
         if status["status_code"] != "IN_PROGRESS":
-            raise ig.IGError(f"이미지 처리 실패: {status}")
+            raise ig.IGError(f"미디어 처리 실패: {status}")
         time.sleep(10)
-    raise ig.IGError("이미지 처리가 5분 안에 끝나지 않았습니다")
+    raise ig.IGError("미디어 처리가 5분 안에 끝나지 않았습니다")
 
 
-def publish_post(folder, user_id, repo, sha):
-    if not SLUG.fullmatch(folder.name):
-        raise ValueError("폴더 이름은 HH-주제(영문 소문자, 숫자, 하이픈)여야 합니다")
+def prepare_reel(folder, user_id, base_url):
+    video, _, caption = load_reel(folder)
+    container = ig.call("POST", f"{user_id}/media", media_type="REELS", upload_type="resumable",
+                        cover_url=f"{base_url}/cover.jpg", caption=caption)["id"]
+    ig.upload(container, video)
+    wait_until_ready(container)
+    return container
+
+
+def prepare_carousel(folder, user_id, base_url):
     images, caption = load_post(folder)
-    path = folder.relative_to(ROOT).as_posix()
     children = []
     for image in images:
-        url = f"https://raw.githubusercontent.com/{repo}/{sha}/{path}/{image.name}"
-        children.append(ig.call("POST", f"{user_id}/media", image_url=url, is_carousel_item="true")["id"])
+        children.append(ig.call("POST", f"{user_id}/media", image_url=f"{base_url}/{image.name}",
+                                is_carousel_item="true")["id"])
     for child in children:
         wait_until_ready(child)
     carousel = ig.call("POST", f"{user_id}/media", media_type="CAROUSEL",
                        children=",".join(children), caption=caption)["id"]
     wait_until_ready(carousel)
+    return carousel
+
+
+def is_reel(folder):
+    return (folder / "reel.mp4").exists()
+
+
+def publish_post(folder, user_id, repo, sha):
+    if not SLUG.fullmatch(folder.name):
+        raise ValueError("폴더 이름은 HH-주제(영문 소문자, 숫자, 하이픈)여야 합니다")
+    base_url = f"https://raw.githubusercontent.com/{repo}/{sha}/{folder.relative_to(ROOT).as_posix()}"
+    container = (prepare_reel if is_reel(folder) else prepare_carousel)(folder, user_id, base_url)
 
     ref = f"refs/tags/published/{folder.parent.name}/{folder.name}"
     # 빈 lease는 태그가 아직 없을 때만 성공합니다. 다른 실행이 먼저 만들었으면 여기서 멈춥니다.
     git("push", f"--force-with-lease={ref}:", "origin", f"{sha}:{ref}")
     try:
-        media = ig.call("POST", f"{user_id}/media_publish", creation_id=carousel)["id"]
+        media = ig.call("POST", f"{user_id}/media_publish", creation_id=container)["id"]
     except ig.IGError:
         # 거절된 것이 확실하므로 다시 시도할 수 있게 태그를 지웁니다.
         git("push", "origin", f":{ref}")
@@ -142,7 +199,8 @@ def main():
             link = publish_post(folder, user_id, repo, sha)
             print(f"발행됨: {name} {link}")
             title = (folder / "caption.txt").read_text(encoding="utf-8").strip().splitlines()[0]
-            telegram.notify(f"[롯데자이언츠] 인스타에 새 카드뉴스가 올라갔습니다.\n{title}\n{link}")
+            kind = "릴스가" if is_reel(folder) else "카드뉴스가"
+            telegram.notify(f"[롯데자이언츠] 인스타에 새 {kind} 올라갔습니다.\n{title}\n{link}")
         except (ValueError, OSError, ig.IGError, ig.IGUnknown) as error:
             failed = True
             print(f"::error::{name}: {error}")
