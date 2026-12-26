@@ -28,6 +28,6 @@
 
 매달 2일과 16일에 토큰을 갱신해 secret에 다시 저장합니다. `GH_SECRETS_TOKEN`이 없거나 만료되면 실행이 실패합니다. 60일 안에 갱신하지 못하면 Meta 앱 화면에서 토큰을 새로 만들어 `IG_ACCESS_TOKEN`에 넣어야 합니다.
 
-연결 상태는 Actions의 **연결 확인**으로 게시물 없이 점검합니다.
+연결 상태는 Actions의 **연결 확인**으로 게시물 없이 점검합니다. 텔레그램에는 테스트 메시지가 갑니다.
 
 테스트: `python3 -m unittest discover tests`

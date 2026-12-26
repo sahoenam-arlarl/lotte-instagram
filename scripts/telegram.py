@@ -16,6 +16,7 @@ def call(method, **params):
     data = urllib.parse.urlencode({"chat_id": chat, **params}).encode()
     try:
         with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/{method}", data=data, timeout=30):
+            print("텔레그램: 전송됨")
             return True
     except urllib.error.HTTPError as error:
         try:
@@ -34,8 +35,5 @@ def notify(text):
 
 
 if __name__ == "__main__":
-    # 메시지를 보내지 않고 봇과 채팅 연결만 확인합니다.
-    result = call("getChat")
-    if result:
-        print("텔레그램: 봇이 채팅을 찾았습니다.")
-    raise SystemExit(result is False)
+    if notify("[롯데자이언츠] 텔레그램 알림 테스트입니다. 이 메시지가 보이면 연결된 것입니다.") is False:
+        raise SystemExit(1)
