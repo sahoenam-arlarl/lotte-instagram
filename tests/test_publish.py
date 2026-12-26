@@ -1,0 +1,101 @@
+import datetime
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import ig
+import publish
+
+
+def jpeg(width=1080, height=1350):
+    return (b"\xff\xd8\xff\xe0\x00\x04\x00\x00\xff\xc0\x00\x0b\x08"
+            + height.to_bytes(2, "big") + width.to_bytes(2, "big") + b"\x01\x01\x11\x00")
+
+
+class PublishTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name)
+        self.root = base / "work"
+        run = lambda *a: subprocess.run(a, check=True, capture_output=True)
+        run("git", "init", "--bare", str(base / "origin.git"))
+        run("git", "init", str(self.root))
+        run("git", "-C", str(self.root), "remote", "add", "origin", str(base / "origin.git"))
+        run("git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "x")
+        patcher = mock.patch.object(publish, "ROOT", self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.sha = publish.git("rev-parse", "HEAD").strip()
+        self.calls = []
+        self.publish_error = None
+
+    def post(self, day="2026-12-26", slug="13-topic", count=2, caption="안녕 #롯데", **size):
+        folder = self.root / "posts" / day / slug
+        folder.mkdir(parents=True)
+        for i in range(1, count + 1):
+            (folder / f"{i:02}.jpg").write_bytes(jpeg(**size))
+        (folder / "caption.txt").write_text(caption, encoding="utf-8")
+        return folder
+
+    def fake_call(self, method, path, **params):
+        self.calls.append((method, path, params))
+        if path.endswith("media_publish") and self.publish_error:
+            raise self.publish_error
+        return {"id": str(len(self.calls)), "status_code": "FINISHED", "permalink": "https://insta/p"}
+
+    def run_post(self, folder):
+        with mock.patch.object(ig, "call", self.fake_call):
+            return publish.publish_post(folder, "U", "o/r", self.sha)
+
+    def test_publishes_carousel_and_records_tag(self):
+        self.assertEqual(self.run_post(self.post()), "https://insta/p")
+        self.assertEqual(self.calls[0][2]["image_url"],
+                         f"https://raw.githubusercontent.com/o/r/{self.sha}/posts/2026-12-26/13-topic/01.jpg")
+        carousel = next(c for c in self.calls if c[2].get("media_type") == "CAROUSEL")
+        self.assertEqual(carousel[2]["children"], "1,2")
+        self.assertEqual(publish.published_tags(), {"published/2026-12-26/13-topic"})
+
+    def test_second_run_cannot_publish_again(self):
+        folder = self.post()
+        self.run_post(folder)
+        # 다른 커밋에서 실행해도 막혀야 합니다.
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t",
+                        "commit", "--allow-empty", "-m", "y"], check=True, capture_output=True)
+        self.sha = publish.git("rev-parse", "HEAD").strip()
+        self.calls = []
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_post(folder)
+        self.assertFalse([c for c in self.calls if c[1].endswith("media_publish")])
+
+    def test_rejected_publish_can_be_retried(self):
+        self.publish_error = ig.IGError("no")
+        with self.assertRaises(ig.IGError):
+            self.run_post(self.post())
+        self.assertEqual(publish.published_tags(), set())
+
+    def test_unknown_result_is_not_retried(self):
+        self.publish_error = ig.IGUnknown("timeout")
+        with self.assertRaises(ig.IGUnknown):
+            self.run_post(self.post())
+        self.assertEqual(publish.published_tags(), {"published/2026-12-26/13-topic"})
+
+    def test_pending_only_recent_and_untagged(self):
+        for day in ("2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"):
+            self.post(day)
+        found = publish.pending(datetime.date(2026, 12, 26), {"published/2026-12-25/13-topic"})
+        self.assertEqual([f.parent.name for f in found], ["2026-12-26"])
+
+    def test_validation(self):
+        bad = [dict(count=1), dict(count=11), dict(width=1000), dict(caption=" "), dict(caption="a" * 2201)]
+        for i, options in enumerate(bad):
+            with self.subTest(options), self.assertRaises(ValueError):
+                publish.load_post(self.post(slug=f"13-t{i}", **options))
+
+
+if __name__ == "__main__":
+    unittest.main()
