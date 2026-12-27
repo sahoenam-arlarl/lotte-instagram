@@ -1,4 +1,5 @@
 import datetime
+import json
 import os
 import subprocess
 import sys
@@ -79,6 +80,21 @@ class PublishTest(unittest.TestCase):
         self.assertTrue(params["video_url"].endswith("/posts/2026-12-26/21-reel/reel.mp4"))
         self.assertTrue(params["cover_url"].endswith("/posts/2026-12-26/21-reel/cover.jpg"))
         self.assertEqual(publish.published_tags(), {"published/2026-12-26/21-reel"})
+
+    def test_reel_audio(self):
+        folder = self.reel()
+        self.run_post(folder)
+        self.assertNotIn("audio_configuration", self.calls[0][2])
+        audio = {"audio_id": "123", "audio_volume": 80, "video_volume": 60}
+        folder = self.reel(slug="21-audio")
+        (folder / "audio.json").write_text(json.dumps(audio))
+        self.calls = []
+        self.run_post(folder)
+        self.assertEqual(json.loads(self.calls[0][2]["audio_configuration"]), audio)
+        for bad in ({"audio_id": "123"}, {**audio, "audio_id": 123}, {**audio, "audio_volume": 0}, []):
+            (folder / "audio.json").write_text(json.dumps(bad))
+            with self.subTest(bad), self.assertRaises(ValueError):
+                publish.load_reel(folder)
 
     def test_failed_processing_does_not_publish(self):
         failed = mock.patch.object(publish, "wait_until_ready", side_effect=ig.IGError("no"))
