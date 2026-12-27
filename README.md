@@ -15,11 +15,12 @@
 
 ### 릴스
 
-`posts/<날짜>/<HH-주제>/`에 아래 세 파일만 넣고 푸시하면 카드뉴스 대신 릴스로 **바로 발행됩니다**. `prepare_post.py`는 쓰지 않습니다.
+`posts/<날짜>/<HH-주제>/`에 아래 파일만 넣고 푸시하면 카드뉴스 대신 릴스로 **바로 발행됩니다**. `prepare_post.py`는 쓰지 않습니다.
 
 - `reel.mp4`: 95MB 이하(GitHub 파일 제한), 3초~15분, 9:16 권장, H.264 또는 HEVC 영상과 AAC 48kHz 이하 음성. ffmpeg로 만들 때 `-movflags +faststart -use_editlist 0`을 붙입니다.
 - `cover.jpg`: 9:16 JPEG, 8MB 이하
 - `caption.txt`: 카드뉴스와 같은 제한
+- `audio.json` (선택): 인스타 음원을 붙입니다. 예: `{"audio_id": "123", "audio_volume": 80, "video_volume": 60}`. 음량은 1~100이고, `audio_id`는 Instagram API의 `ig_audio` 검색으로 찾습니다.
 
 발행 전에 파일 구성, 동영상 크기와 구조, 표지, 캡션을 검사합니다. 길이와 코덱은 검사하지 않습니다.
 

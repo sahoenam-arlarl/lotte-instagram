@@ -4,6 +4,7 @@
 태그가 있으면 다시 올리지 않습니다.
 """
 import datetime
+import json
 import os
 import re
 import struct
@@ -58,17 +59,33 @@ def check_mp4(path):
 
 
 def load_reel(folder):
-    """릴스 폴더(reel.mp4, cover.jpg, caption.txt)를 확인하고 캡션을 돌려줍니다."""
+    """릴스 폴더(reel.mp4, cover.jpg, caption.txt, 선택 audio.json)를 확인하고 (캡션, 음원 설정)을 돌려줍니다."""
     video, cover = folder / "reel.mp4", folder / "cover.jpg"
-    if sorted(p.name for p in folder.iterdir()) != ["caption.txt", "cover.jpg", "reel.mp4"]:
-        raise ValueError("릴스 폴더에는 reel.mp4, cover.jpg, caption.txt만 있어야 합니다")
+    if {p.name for p in folder.iterdir()} - {"audio.json"} != {"caption.txt", "cover.jpg", "reel.mp4"}:
+        raise ValueError("릴스 폴더에는 reel.mp4, cover.jpg, caption.txt와 선택 파일 audio.json만 있어야 합니다")
     check_mp4(video)
     width, height = jpeg_size(cover)
     if width * 16 != height * 9:
         raise ValueError(f"표지는 9:16이어야 합니다 ({width}x{height})")
     if cover.stat().st_size > MAX_BYTES:
         raise ValueError("cover.jpg: 8MB를 넘습니다")
-    return load_caption(folder)
+    return load_caption(folder), load_audio(folder)
+
+
+def load_audio(folder):
+    """audio.json의 인스타 음원 설정. 파일이 없으면 None."""
+    path = folder / "audio.json"
+    if not path.exists():
+        return None
+    audio = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(audio, dict) or set(audio) != {"audio_id", "audio_volume", "video_volume"}:
+        raise ValueError("audio.json에는 audio_id, audio_volume, video_volume이 있어야 합니다")
+    if not isinstance(audio["audio_id"], str) or not audio["audio_id"].isdigit():
+        raise ValueError("audio.json: audio_id는 따옴표로 감싼 숫자여야 합니다")
+    for key in ("audio_volume", "video_volume"):
+        if type(audio[key]) is not int or not 1 <= audio[key] <= 100:
+            raise ValueError(f"audio.json: {key}는 1~100이어야 합니다")
+    return audio
 
 
 def load_post(folder):
@@ -135,10 +152,11 @@ def wait_until_ready(container):
 
 
 def prepare_reel(folder, user_id, base_url):
-    caption = load_reel(folder)
+    caption, audio = load_reel(folder)
+    extra = {"audio_configuration": json.dumps(audio)} if audio else {}
     # 파일을 직접 보내는 방식(upload_type=resumable)은 이 앱에서 ProcessingFailedError로 거절됩니다.
     container = ig.call("POST", f"{user_id}/media", media_type="REELS", video_url=f"{base_url}/reel.mp4",
-                        cover_url=f"{base_url}/cover.jpg", caption=caption)["id"]
+                        cover_url=f"{base_url}/cover.jpg", caption=caption, **extra)["id"]
     wait_until_ready(container)
     return container
 
