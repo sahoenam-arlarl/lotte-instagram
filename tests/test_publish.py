@@ -1,4 +1,5 @@
 import datetime
+import json
 import os
 import subprocess
 import sys
@@ -62,6 +63,51 @@ class PublishTest(unittest.TestCase):
         carousel = next(c for c in self.calls if c[2].get("media_type") == "CAROUSEL")
         self.assertEqual(carousel[2]["children"], "1,2")
         self.assertEqual(publish.published_tags(), {"published/2026-12-26/13-topic"})
+
+    def reel(self, slug="21-reel", boxes=(b"ftyp", b"moov", b"mdat"), **size):
+        folder = self.root / "posts" / "2026-12-26" / slug
+        folder.mkdir(parents=True)
+        (folder / "reel.mp4").write_bytes(b"".join(b"\x00\x00\x00\x0c" + b + b"data" for b in boxes))
+        (folder / "cover.jpg").write_bytes(jpeg(**{"width": 1080, "height": 1920, **size}))
+        (folder / "caption.txt").write_text("릴스 #롯데", encoding="utf-8")
+        return folder
+
+    def test_publishes_reel(self):
+        folder = self.reel()
+        self.assertEqual(self.run_post(folder), "https://insta/p")
+        method, path, params = self.calls[0]
+        self.assertEqual((path, params["media_type"]), ("U/media", "REELS"))
+        self.assertTrue(params["video_url"].endswith("/posts/2026-12-26/21-reel/reel.mp4"))
+        self.assertTrue(params["cover_url"].endswith("/posts/2026-12-26/21-reel/cover.jpg"))
+        self.assertEqual(publish.published_tags(), {"published/2026-12-26/21-reel"})
+
+    def test_reel_audio(self):
+        folder = self.reel()
+        self.run_post(folder)
+        self.assertNotIn("audio_configuration", self.calls[0][2])
+        audio = {"audio_id": "123", "audio_volume": 80, "video_volume": 60}
+        folder = self.reel(slug="21-audio")
+        (folder / "audio.json").write_text(json.dumps(audio))
+        self.calls = []
+        self.run_post(folder)
+        self.assertEqual(json.loads(self.calls[0][2]["audio_configuration"]), audio)
+        for bad in ({"audio_id": "123"}, {**audio, "audio_id": 123}, {**audio, "audio_volume": 0}, []):
+            (folder / "audio.json").write_text(json.dumps(bad))
+            with self.subTest(bad), self.assertRaises(ValueError):
+                publish.load_reel(folder)
+
+    def test_failed_processing_does_not_publish(self):
+        failed = mock.patch.object(publish, "wait_until_ready", side_effect=ig.IGError("no"))
+        with failed, self.assertRaises(ig.IGError):
+            self.run_post(self.reel())
+        self.assertFalse([c for c in self.calls if c[1].endswith("media_publish")])
+        self.assertEqual(publish.published_tags(), set())
+
+    def test_reel_validation(self):
+        bad = [dict(boxes=(b"ftyp", b"mdat", b"moov")), dict(boxes=(b"ftyp",)), dict(height=1350)]
+        for i, options in enumerate(bad):
+            with self.subTest(options), self.assertRaises(ValueError):
+                publish.load_reel(self.reel(slug=f"21-r{i}", **options))
 
     def test_second_run_cannot_publish_again(self):
         folder = self.post()
