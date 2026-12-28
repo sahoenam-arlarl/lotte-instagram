@@ -19,6 +19,7 @@ import telegram
 ROOT = Path(__file__).resolve().parent.parent
 KST = datetime.timezone(datetime.timedelta(hours=9))
 SLUG = re.compile(r"([01][0-9]|2[0-3])-[a-z0-9]+(-[a-z0-9]+)*")
+MAYBE_PUBLISHED = 2207051  # 이 오류를 돌려주고도 실제로는 올라간 적이 있습니다 (2026-12-28)
 MAX_BYTES = 8 * 1024 * 1024
 MAX_VIDEO_BYTES = 95 * 1024 * 1024  # GitHub는 파일 하나를 100MB까지만 받습니다
 
@@ -190,17 +191,42 @@ def publish_post(folder, user_id, repo, sha):
     git("push", f"--force-with-lease={ref}:", "origin", f"{sha}:{ref}")
     try:
         media = ig.call("POST", f"{user_id}/media_publish", creation_id=container)["id"]
-    except ig.IGError:
-        # 거절된 것이 확실하므로 다시 시도할 수 있게 태그를 지웁니다.
-        git("push", "origin", f":{ref}")
-        raise
-    except ig.IGUnknown as error:
+    except (ig.IGError, ig.IGUnknown) as error:
+        # 오류를 돌려주고도 올라가는 경우가 있어 컨테이너 상태와 최근 게시물로 확인합니다.
+        status, link = confirm_published(container, user_id, load_caption(folder))
+        if link:
+            print(f"::warning::{folder.name}: 오류가 났지만 게시된 것을 확인했습니다: {error}")
+            return link
+        rejected = isinstance(error, ig.IGError) and error.subcode != MAYBE_PUBLISHED
+        if rejected and status in ("FINISHED", "ERROR", "EXPIRED"):
+            # 올라가지 않은 것이 확실하므로 다시 시도할 수 있게 태그를 지웁니다.
+            git("push", "origin", f":{ref}")
+            raise
         raise ig.IGUnknown(f"{error}. 올라갔는지 인스타에서 확인하세요. 안 올라갔으면 태그 {ref}를 지우고 다시 실행하세요.") from None
     try:
-        link = ig.call("GET", media, fields="permalink")["permalink"]
+        return ig.call("GET", media, fields="permalink")["permalink"]
     except (ig.IGError, ig.IGUnknown):
-        link = f"media id {media}"
-    return link
+        return f"media id {media}"
+
+
+def confirm_published(container, user_id, caption):
+    """발행 오류 뒤에 실제로 올라갔는지 40초 동안 확인해 (마지막 컨테이너 상태, 주소)를 돌려줍니다.
+
+    올라간 것을 확인하지 못하면 주소는 None, 상태를 조회하지 못하면 상태는 None입니다.
+    """
+    status = None
+    for _ in range(4):
+        time.sleep(10)
+        try:
+            for media in ig.call("GET", f"{user_id}/media", fields="permalink,caption", limit=5)["data"]:
+                if (media.get("caption") or "").strip() == caption:
+                    return "PUBLISHED", media["permalink"]
+            status = ig.call("GET", container, fields="status_code")["status_code"]
+        except (ig.IGError, ig.IGUnknown):
+            status = None
+    if status == "PUBLISHED":
+        return status, f"https://www.instagram.com/{ig.USERNAME}/"
+    return status, None
 
 
 def main():
