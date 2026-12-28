@@ -37,6 +37,11 @@ class PublishTest(unittest.TestCase):
         self.sha = publish.git("rev-parse", "HEAD").strip()
         self.calls = []
         self.publish_error = None
+        self.status_after = "FINISHED"
+        self.recent = [{"permalink": "https://insta/other", "caption": "x"}]
+        sleep = mock.patch.object(publish.time, "sleep")
+        sleep.start()
+        self.addCleanup(sleep.stop)
 
     def post(self, day="2026-12-26", slug="13-topic", count=2, caption="안녕 #롯데", **size):
         folder = self.root / "posts" / day / slug
@@ -49,7 +54,14 @@ class PublishTest(unittest.TestCase):
     def fake_call(self, method, path, **params):
         self.calls.append((method, path, params))
         if path.endswith("media_publish") and self.publish_error:
+            self.publish_failed = True
             raise self.publish_error
+        if getattr(self, "publish_failed", False) and params.get("fields") == "status_code":
+            if self.status_after is None:
+                raise ig.IGUnknown("status")
+            return {"status_code": self.status_after}
+        if path == "U/media" and method == "GET":
+            return {"data": self.recent}
         return {"id": str(len(self.calls)), "status_code": "FINISHED", "permalink": "https://insta/p"}
 
     def run_post(self, folder):
@@ -126,6 +138,29 @@ class PublishTest(unittest.TestCase):
         with self.assertRaises(ig.IGError):
             self.run_post(self.post())
         self.assertEqual(publish.published_tags(), set())
+
+    def test_error_but_published_is_success(self):
+        found = [{"permalink": "https://insta/found", "caption": "안녕 #롯데"}]
+        cases = [(ig.IGError("limit", 2207051), "FINISHED", found, "https://insta/found"),
+                 (ig.IGUnknown("timeout"), None, found, "https://insta/found"),
+                 (ig.IGError("limit"), "PUBLISHED", [], f"https://www.instagram.com/{ig.USERNAME}/")]
+        for i, (error, status, recent, link) in enumerate(cases):
+            with self.subTest(i):
+                self.publish_error, self.status_after, self.recent = error, status, recent
+                self.assertEqual(self.run_post(self.post(slug=f"13-p{i}")), link)
+                self.assertIn(f"published/2026-12-26/13-p{i}", publish.published_tags())
+
+    def test_maybe_published_error_keeps_tag(self):
+        self.publish_error = ig.IGError("limit", 2207051)
+        with self.assertRaises(ig.IGUnknown):
+            self.run_post(self.post())
+        self.assertEqual(publish.published_tags(), {"published/2026-12-26/13-topic"})
+
+    def test_rejection_without_status_keeps_tag(self):
+        self.publish_error, self.status_after = ig.IGError("limit"), None
+        with self.assertRaises(ig.IGUnknown):
+            self.run_post(self.post())
+        self.assertEqual(publish.published_tags(), {"published/2026-12-26/13-topic"})
 
     def test_unknown_result_is_not_retried(self):
         self.publish_error = ig.IGUnknown("timeout")
