@@ -10,7 +10,11 @@ USERNAME = "lottegiants1991"  # 이 계정이 아니면 발행하지 않습니�
 
 
 class IGError(Exception):
-    """API가 요청을 거절함. 요청이 처리되지 않은 것이 확실합니다."""
+    """API가 오류를 돌려줌. 보통 처리되지 않은 것이지만 media_publish는 예외가 있어 따로 확인합니다."""
+
+    def __init__(self, message, subcode=None):
+        super().__init__(message)
+        self.subcode = subcode
 
 
 class IGUnknown(Exception):
@@ -36,13 +40,15 @@ def call(method, path, **params):
             return json.load(response)
     except urllib.error.HTTPError as error:
         body = error.read().decode(errors="replace")
+        subcode = None
         try:
             detail = json.loads(body)["error"]
+            subcode = detail.get("error_subcode")
             message = f"{detail.get('message')} (code {detail.get('code')}, subcode {detail.get('error_subcode')})"
         except (ValueError, KeyError, TypeError, AttributeError):
             message = "본문을 해석할 수 없는 오류"
-        kind = IGUnknown if error.code >= 500 else IGError
-        raise kind(f"{path}: HTTP {error.code} {message}") from None
+        text = f"{path}: HTTP {error.code} {message}"
+        raise (IGUnknown(text) if error.code >= 500 else IGError(text, subcode)) from None
     except (OSError, ValueError) as error:
         # 로그가 공개되므로 예외 원문 대신 종류만 남깁니다.
         raise IGUnknown(f"{path}: 응답을 받지 못함 ({type(error).__name__})") from None
